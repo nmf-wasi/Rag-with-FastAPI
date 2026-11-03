@@ -1,8 +1,17 @@
 from fastapi import FastAPI, status, HTTPException
 from app.chat.chat import ask
 from pydantic import BaseModel, Field
+from contextlib import asynccontextmanager
+from app.db.chroma import load_resources
 
-app = FastAPI(title="Q&A from Intro to ML notes!")
+
+@asynccontextmanager
+async def lifespan(app):
+    load_resources()
+    yield
+
+
+app = FastAPI(title="Q&A from Intro to ML notes!", lifespan=lifespan)
 
 
 class AskRequest(BaseModel):

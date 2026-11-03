@@ -1,6 +1,10 @@
 from pathlib import Path
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from app.db.chroma import db, model
+from app.db.chroma import resources, load_resources
+
+load_resources()
+model = resources["model"]
+db = resources["db"]
 
 NOTES_PATH = Path(__file__).parent / "notes.txt"
 # read and chunk
