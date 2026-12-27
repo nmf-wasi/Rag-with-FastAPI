@@ -16,6 +16,8 @@ Try it at `http://127.0.0.1:8000/docs`.
 
 A fresh clone needs three things that are not in the repo: a `.env` file with the Gemini key, `notes.txt` next to `ingest.py`, and the `chroma_db/` folder, which ingest builds. Without ingest, `/ask` fails with "Collection [notes] does not exist".
 
+To run it with Docker instead, see section 6.
+
 ## 1. Two halves: ingest and query
 
 The API only does the query half. `ingest.py` fills the database. It runs once, or again when `notes.txt` or the chunk settings change.
@@ -73,10 +75,13 @@ Measured through the API:
 
 | Question | Top distance | `found` |
 |---|---|---|
-| Which one predicts discrete categories? | 1.02 | true |
+| What is the validation set used for? | 0.76 | true |
 | What is market-basket analysis? | 0.99 | true |
-| What is the capital of France? | 1.83 | false |
+| Which one predicts discrete categories? | 1.02 | true |
+| What is overfitting? (not in my notes) | 1.42 | false |
 | Who won the 2022 World Cup? | 1.76 | false |
+| What's the weather today? | 1.80 | false |
+| What is the capital of France? | 1.83 | false |
 
 ## 4. Loading the model (lifespan)
 
@@ -109,8 +114,37 @@ It is patched on `main`, not on `chat.py`, because `main.py` copies the name `as
 pytest -v
 ```
 
+## 6. Docker
+
+The image installs the packages, copies the code and builds the database while building, so the container is ready when it starts. `requirements.txt` is copied first, so changing only my code does not reinstall the packages. `torch` is the CPU version, because embedding one question is light and Gemini runs on Google's side.
+
+```dockerfile
+FROM python:3.12-slim
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+RUN python -m app.docs.ingest
+
+CMD ["uvicorn", "app.src.main:app", "--host", "0.0.0.0", "--port", "8000"]
+```
+
+```
+docker build -t rag-api .
+docker run --rm -p 8000:8000 -e GEMINI_API_KEY rag-api
+```
+
+`-e GEMINI_API_KEY` passes the key from my terminal when the container starts (`--env-file .env` also works). `.dockerignore` keeps `.env`, `.venv` and my local `chroma_db/` out of the image. Without it, Docker tried to copy over 1 GB.
+
+`notes.txt` must exist before building. `requirements.txt` has `tokenizers<1`, because `tokenizers` 1.0 broke Chroma's default embedder in another project of mine.
+
 ## Limitations
 
 - The cutoff 1.4 is tuned to this database (20 chunks, size 200, overlap 80) and only a handful of questions. One loosely worded real question scored 1.38, so the margin is thin and a vaguer question could be skipped wrongly. Re-measure with more questions before trusting it.
 - Distances shifted slightly between `RAG-Basics` and this project (France 1.87 vs 1.83), so any change to chunking moves the numbers.
-- No Docker, CI or deploy yet.
+- The notes are built into the image, so changing `notes.txt` means building again.
+- No CI or deploy yet.
